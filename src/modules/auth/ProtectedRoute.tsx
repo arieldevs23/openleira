@@ -9,10 +9,14 @@ import AuthLoadingScreen from '@/modules/auth/AuthLoadingScreen';
 import LoginForm from '@/modules/auth/LoginForm';
 import SetupForm from '@/modules/auth/SetupForm';
 
-/** The splash stays up at least this long on app start, even when auth resolves sooner. */
-const MIN_SPLASH_MS = 5_000;
+/**
+ * A floor just long enough that a fast start does not flash the splash for a
+ * frame. Beyond it the splash lasts exactly as long as auth and the first
+ * workspace load take, so it follows the connection instead of a fixed wait.
+ */
+const MIN_SPLASH_MS = 400;
 /** How long the splash stays mounted, fading, over the app once it may go. Matches `.splash-exit`. */
-const SPLASH_EXIT_MS = 500;
+const SPLASH_EXIT_MS = 250;
 /** Upper bound on waiting for the workspace, so a failed projects request cannot pin the splash forever. */
 const MAX_SPLASH_MS = 15_000;
 
