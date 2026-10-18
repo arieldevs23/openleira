@@ -1175,7 +1175,7 @@ h1, h2, h3, h4 {
   to { opacity: 0; }
 }
 .splash-enter { animation: splash-enter var(--dur-modal) var(--ease) both; }
-.splash-exit { animation: splash-exit 0.5s var(--ease) both; pointer-events: none; }
+.splash-exit { animation: splash-exit 0.25s var(--ease) both; pointer-events: none; }
 
 /* prefers-reduced-motion (§6): kill every loop, pulse and transform
    transition; opacity changes become instant. */
