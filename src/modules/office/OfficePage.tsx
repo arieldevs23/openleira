@@ -288,6 +288,12 @@ export default function OfficePage({
       forgetWorkspaceUnlock(lockedOfficeId);
     }
   }, [loadState, lockedOfficeId]);
+  // Leaving a locked workspace locks it again, so the next person to open it meets the password screen.
+  useEffect(() => () => {
+    if (lockedOfficeId) {
+      forgetWorkspaceUnlock(lockedOfficeId);
+    }
+  }, [lockedOfficeId]);
   const installedSkills = useInstalledSkills(snapshot?.office.projectPath ?? '');
 
   // The case shown in the canvas and the right panel; follows the newest case until the user picks one.
