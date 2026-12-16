@@ -195,12 +195,15 @@ function resolveSendTarget(
   }
 
   // Projects are prompted only through the workspace canvas, whose runs skip
-  // this function (runDetachedChatTurn), or as a solo chat started from the
-  // workspace's solo view, which stays inside its project folder. A client-sent
-  // cwd is checked too, since it would otherwise override the session's folder.
+  // this function (runDetachedChatTurn), or as a solo chat: a session recorded
+  // by the solo view in a registered workspace folder, sent with `mode: 'solo'`,
+  // that stays inside that folder. A client-sent cwd is checked too, since it
+  // would otherwise override the session's folder.
   const clientCwd = typeof data.options?.cwd === 'string' ? data.options.cwd : null;
   const isFreeChat = isFreeChatPath(session.project_path);
-  const isSoloChat = !isFreeChat && Boolean(session.project_path) && officesDb.isSoloSession(sessionId);
+  const isSoloChat = !isFreeChat
+    && sessionsService.canPromptDirectly(session.project_path, data.mode)
+    && officesDb.isSoloSession(sessionId);
   const isInsideSessionFolder = (candidate: string) => {
     const root = path.resolve(session.project_path ?? '');
     const resolved = path.resolve(candidate);
@@ -211,7 +214,7 @@ function resolveSendTarget(
     sendProtocolError(
       ws,
       'PROJECT_CANVAS_ONLY',
-      'This project is prompted only through the workspace canvas. Use free chat for anything else.',
+      'This project is prompted only through the workspace canvas or its solo view. Use free chat for anything else.',
       sessionId
     );
     return null;

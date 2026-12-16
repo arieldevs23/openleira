@@ -266,7 +266,7 @@ function ChatInterface({
     sendByCtrlEnter,
     onSessionProcessing,
     onSessionEstablished: handleSessionEstablished,
-    isSoloChat: allowProjectPrompting,
+    promptMode: allowProjectPrompting ? 'solo' : undefined,
     onFileOpen,
     onShowSettings,
     scrollToBottom,

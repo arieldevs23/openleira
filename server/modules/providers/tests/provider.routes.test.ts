@@ -86,21 +86,44 @@ test('session creation route refuses a project folder: projects are prompted thr
   });
 });
 
-test('a solo chat may open in a project folder and is recorded as one; an unknown folder is refused', async () => {
+test('session creation route opens a solo-view chat in a registered workspace folder and records it as solo', async () => {
   await withProviderServer(async (baseUrl, workspacePath) => {
-    const post = (projectPath: string) => fetch(`${baseUrl}/api/providers/sessions`, {
+    projectsDb.createProjectPath(workspacePath);
+    officesDb.createOffice({ projectPath: workspacePath, name: 'Solo', locale: 'en', kind: 'coding', divisions: [] });
+    const response = await fetch(`${baseUrl}/api/providers/sessions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ provider: 'claude', projectPath, initialMessage: 'hi there', solo: true }),
+      body: JSON.stringify({ provider: 'codex', projectPath: workspacePath, initialMessage: 'hi', mode: 'solo' }),
     });
-
-    assert.equal((await post(path.join(workspacePath, 'not-a-project'))).status, 404);
-
-    projectsDb.createProjectPath(workspacePath);
-    const response = await post(workspacePath);
     const payload = await response.json() as { data: { sessionId: string } };
+
     assert.equal(response.status, 201);
+    assert.equal(sessionsDb.getSessionById(payload.data.sessionId)?.project_path, workspacePath);
     assert.equal(officesDb.isSoloSession(payload.data.sessionId), true);
+  });
+});
+
+test('session creation route refuses solo mode outside a workspace and a workspace without solo mode', async () => {
+  await withProviderServer(async (baseUrl, workspacePath) => {
+    projectsDb.createProjectPath(workspacePath);
+    officesDb.createOffice({ projectPath: workspacePath, name: 'Solo', locale: 'en', kind: 'coding', divisions: [] });
+    const attempts = [
+      { projectPath: path.join(os.tmpdir(), 'not-a-workspace'), mode: 'solo' },
+      { projectPath: workspacePath },
+      { projectPath: workspacePath, mode: 'full' },
+    ];
+    for (const attempt of attempts) {
+      const response = await fetch(`${baseUrl}/api/providers/sessions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider: 'codex', initialMessage: 'hi', ...attempt }),
+      });
+      const payload = await response.json() as { error?: { code?: string; message?: string } };
+
+      assert.equal(response.status, 403);
+      assert.equal(payload.error?.code, 'PROJECT_CANVAS_ONLY');
+      assert.match(payload.error?.message ?? '', /workspace canvas/);
+    }
   });
 });
 

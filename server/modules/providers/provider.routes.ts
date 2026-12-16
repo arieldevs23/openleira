@@ -760,18 +760,23 @@ router.post(
     const provider = parseProvider(body.provider);
     const projectPath = typeof body.projectPath === 'string' ? body.projectPath : '';
     const initialMessage = typeof body.initialMessage === 'string' ? body.initialMessage : '';
-    // A workspace's solo view opens a plain chat in its project folder.
-    if (body.solo === true) {
+    // Projects are prompted through the workspace canvas, whose runner creates its
+    // sessions itself; this user-facing entry opens free chats and solo-view chats
+    // in a registered workspace folder.
+    if (!sessionsService.canPromptDirectly(projectPath, body.mode)) {
+      throw new AppError(
+        'This project is prompted only through the workspace canvas or its solo view. Use free chat for anything else.',
+        {
+          code: 'PROJECT_CANVAS_ONLY',
+          statusCode: 403,
+        },
+      );
+    }
+    // A solo-view chat in a workspace folder is recorded, so its history lists it
+    // and the chat gate lets its sends through.
+    if (body.mode === 'solo' && !isFreeChatPath(projectPath)) {
       res.status(201).json(createApiSuccessResponse(sessionsService.createSoloSession(provider, projectPath, initialMessage)));
       return;
-    }
-    // Otherwise projects are prompted only through the workspace canvas; its runner
-    // creates its sessions itself, so this user-facing entry only opens free chats.
-    if (!isFreeChatPath(projectPath)) {
-      throw new AppError('This project is prompted only through the workspace canvas.', {
-        code: 'PROJECT_CANVAS_ONLY',
-        statusCode: 403,
-      });
     }
     const result = sessionsService.createAppSession(provider, projectPath, initialMessage);
     res.status(201).json(createApiSuccessResponse(result));
