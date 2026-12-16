@@ -510,6 +510,8 @@ const createOfficeTables = (db: Database): void => {
   // Columns added after the first office release; older databases get them here.
   const officeColumns = (db.prepare('PRAGMA table_info(offices)').all() as { name: string }[]).map((column) => column.name);
   addColumnToTableIfNotExists(db, 'offices', officeColumns, 'kind', "TEXT NOT NULL DEFAULT 'coding'");
+  // A scrypt hash of the workspace's password; NULL means the workspace is not locked.
+  addColumnToTableIfNotExists(db, 'offices', officeColumns, 'lock_hash', 'TEXT');
   const divisionColumns = (db.prepare('PRAGMA table_info(office_divisions)').all() as { name: string }[]).map((column) => column.name);
   addColumnToTableIfNotExists(db, 'office_divisions', divisionColumns, 'pos_x', 'REAL');
   addColumnToTableIfNotExists(db, 'office_divisions', divisionColumns, 'pos_y', 'REAL');

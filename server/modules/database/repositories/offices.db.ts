@@ -30,6 +30,7 @@ type OfficeRow = {
   permission_warning_ack: number;
   created_at: string;
   updated_at: string;
+  lock_hash: string | null;
 };
 
 /** A division joined with its agent; agent columns are prefixed `agent_`. */
@@ -58,7 +59,7 @@ type DivisionWithAgentRow = {
 };
 
 const OFFICE_COLUMNS =
-  'id, project_path, name, locale, kind, max_parallel, permission_mode, permission_warning_ack, created_at, updated_at';
+  'id, project_path, name, locale, kind, max_parallel, permission_mode, permission_warning_ack, lock_hash, created_at, updated_at';
 
 const DIVISION_WITH_AGENT_SELECT = `
   SELECT
@@ -87,6 +88,8 @@ const toOffice = (row: OfficeRow): Office => ({
     ? row.permission_mode as OfficePermissionMode
     : 'bypassPermissions',
   permissionWarningAcknowledged: Boolean(row.permission_warning_ack),
+  // Only whether a password is set ever leaves the repository, never the hash.
+  isLocked: Boolean(row.lock_hash),
   createdAt: row.created_at,
   updatedAt: row.updated_at,
 });
@@ -282,7 +285,7 @@ export const officesDb = {
     const rows = getConnection().prepare(`
       SELECT
         o.id, o.project_path, o.name, o.locale, o.kind, o.max_parallel, o.permission_mode, o.permission_warning_ack,
-        o.created_at, o.updated_at,
+        o.lock_hash, o.created_at, o.updated_at,
         p.project_id, p.custom_project_name,
         (SELECT COUNT(*) FROM office_cases c WHERE c.office_id = o.id AND c.status IN ('running', 'waiting_user')) AS active_cases,
         (SELECT COUNT(*) FROM office_cases c WHERE c.office_id = o.id) AS total_cases
@@ -478,6 +481,8 @@ export const officesDb = {
     locale: string;
     kind: OfficeWorkspaceKind;
     divisions: OfficeDivisionInput[];
+    /** Password hash when the workspace is created locked; null or omitted leaves it open. */
+    lockHash?: string | null;
   }): Office {
     const db = getConnection();
     const officeId = randomUUID();
@@ -485,9 +490,9 @@ export const officesDb = {
 
     db.transaction(() => {
       db.prepare(`
-        INSERT INTO offices (id, project_path, name, locale, kind, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(officeId, input.projectPath, input.name, input.locale, input.kind, now, now);
+        INSERT INTO offices (id, project_path, name, locale, kind, lock_hash, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(officeId, input.projectPath, input.name, input.locale, input.kind, input.lockHash ?? null, now, now);
 
       input.divisions.forEach((division, index) => {
         insertDivision(officeId, division, index, now);
@@ -499,6 +504,20 @@ export const officesDb = {
       throw new Error('Created office could not be read back.');
     }
     return office;
+  },
+
+  /** The stored password hash of a locked workspace; null when it is open, undefined when it does not exist. */
+  getLockHash(officeId: string): string | null | undefined {
+    const row = getConnection().prepare('SELECT lock_hash FROM offices WHERE id = ?').get(officeId) as { lock_hash: string | null } | undefined;
+    return row ? row.lock_hash : undefined;
+  },
+
+  /** Locks a workspace with a password hash, or opens it again with null. */
+  setLockHash(officeId: string, lockHash: string | null): Office | null {
+    getConnection()
+      .prepare('UPDATE offices SET lock_hash = ?, updated_at = ? WHERE id = ?')
+      .run(lockHash, new Date().toISOString(), officeId);
+    return this.getOfficeById(officeId);
   },
 
   updateOffice(officeId: string, patch: OfficeSettingsPatch): Office | null {

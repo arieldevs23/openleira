@@ -22,6 +22,13 @@ const readBody = (req: Request): JsonBody => (
   req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as JsonBody : {}
 );
 
+/** Unlock tokens the browser sends for the workspaces it has opened with their password. */
+function readUnlockTokens(req: Request): string[] {
+  const header = req.headers['x-workspace-unlock'];
+  const raw = Array.isArray(header) ? header.join(',') : header ?? '';
+  return raw.split(',').map((token) => token.trim()).filter(Boolean).slice(0, 50);
+}
+
 function readParam(req: Request, name: string): string {
   const value = req.params[name];
   if (typeof value !== 'string' || !/^[A-Za-z0-9._-]{1,120}$/.test(value)) {
@@ -193,11 +200,26 @@ export function createOfficeRouter(dependencies: OfficeRouteDependencies): expre
   const { office, orchestrator, analyzer } = dependencies;
   const router = express.Router();
 
+  // Every route about one workspace passes its lock first, except the one that unlocks it.
+  router.param('officeId', (req, _res, next, officeId: string) => {
+    if (req.method === 'POST' && /\/unlock\/?$/.test(req.path)) {
+      next();
+      return;
+    }
+    try {
+      office.assertUnlocked(officeId, readUnlockTokens(req));
+      next();
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get('/', asyncHandler(async (req, res) => {
     const projectId = typeof req.query.projectId === 'string' ? req.query.projectId.trim() : '';
     if (!projectId) {
       throw badRequest('projectId is required.');
     }
+    office.assertProjectUnlocked(projectId, readUnlockTokens(req));
     res.json(createApiSuccessResponse({ office: office.getSnapshotForProject(projectId) }));
   }));
 
@@ -210,6 +232,7 @@ export function createOfficeRouter(dependencies: OfficeRouteDependencies): expre
       appSummary: readOptionalString(body, 'appSummary') ?? null,
       kind: readOptionalString(body, 'kind') ?? null,
       auditChecks: readOptionalString(body, 'auditChecks') ?? null,
+      lockPassword: readOptionalString(body, 'lockPassword') ?? null,
     });
     res.status(201).json(createApiSuccessResponse(snapshot));
   }));
@@ -220,6 +243,7 @@ export function createOfficeRouter(dependencies: OfficeRouteDependencies): expre
     if (!projectId) {
       throw badRequest('projectId is required.');
     }
+    office.assertProjectUnlocked(projectId, readUnlockTokens(req));
     const limit = Number.parseInt(typeof req.query.limit === 'string' ? req.query.limit : '', 10);
     res.json(createApiSuccessResponse({
       sessions: office.listSoloSessions(projectId, Number.isFinite(limit) ? limit : undefined),
@@ -267,6 +291,21 @@ export function createOfficeRouter(dependencies: OfficeRouteDependencies): expre
   router.delete('/analyses/:analysisId', asyncHandler(async (req, res) => {
     analyzer.dismiss(readParam(req, 'analysisId'));
     res.json(createApiSuccessResponse({ dismissed: true }));
+  }));
+
+  router.post('/:officeId/unlock', asyncHandler(async (req, res) => {
+    const body = readBody(req);
+    const password = typeof body.password === 'string' ? body.password : '';
+    res.json(createApiSuccessResponse(office.unlockOffice(readParam(req, 'officeId'), password)));
+  }));
+
+  // Lock with a new password, change it, or remove the lock with `password: null`.
+  router.put('/:officeId/lock', asyncHandler(async (req, res) => {
+    const body = readBody(req);
+    if (body.password !== null && typeof body.password !== 'string') {
+      throw badRequest('password must be a string, or null to remove the lock.');
+    }
+    res.json(createApiSuccessResponse({ office: office.setOfficeLock(readParam(req, 'officeId'), body.password) }));
   }));
 
   router.get('/:officeId', asyncHandler(async (req, res) => {

@@ -1791,6 +1791,8 @@ export type Office = {
   maxParallel: number;
   permissionMode: OfficePermissionMode;
   permissionWarningAcknowledged: boolean;
+  /** Whether opening the workspace needs its password. */
+  isLocked: boolean;
   createdAt: string;
   updatedAt: string;
 };

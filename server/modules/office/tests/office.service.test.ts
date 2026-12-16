@@ -498,3 +498,37 @@ test('the solo history lists only chats created as solo chats, for that project 
     assert.throws(() => officeService.listSoloSessions('no-such-project'), rejectsWith('PROJECT_NOT_FOUND'));
   });
 });
+
+test('a workspace created locked refuses requests until its password is given, and the lock can be changed or removed', async () => {
+  await withProject(async (projectId) => {
+    assert.throws(() => officeService.createOffice({ projectId, locale: 'id', lockPassword: 'abc' }), rejectsWith('WORKSPACE_PASSWORD_INVALID'));
+    const snapshot = officeService.createOffice({ projectId, locale: 'id', lockPassword: '@Rahasia123' });
+    const officeId = snapshot.office.id;
+    assert.equal(snapshot.office.isLocked, true);
+    assert.equal(JSON.stringify(snapshot).includes('scrypt'), false);
+    assert.equal(officeService.listWorkspaces()[0].office.isLocked, true);
+
+    assert.throws(() => officeService.assertUnlocked(officeId, []), rejectsWith('WORKSPACE_LOCKED'));
+    assert.throws(() => officeService.assertProjectUnlocked(projectId, ['not-a-token']), rejectsWith('WORKSPACE_LOCKED'));
+    assert.throws(() => officeService.unlockOffice(officeId, 'salah'), rejectsWith('WORKSPACE_PASSWORD_WRONG'));
+
+    const { token } = officeService.unlockOffice(officeId, '@Rahasia123');
+    officeService.assertUnlocked(officeId, [token]);
+    officeService.assertProjectUnlocked(projectId, ['junk', token]);
+
+    assert.equal(officeService.setOfficeLock(officeId, null).isLocked, false);
+    officeService.assertUnlocked(officeId, []);
+    assert.equal(officeService.setOfficeLock(officeId, 'baru-lagi').isLocked, true);
+    assert.throws(() => officeService.assertUnlocked(officeId, [token.replace(/.$/, (c) => (c === 'a' ? 'b' : 'a'))]), rejectsWith('WORKSPACE_LOCKED'));
+  });
+});
+
+test('wrong workspace passwords are throttled after five tries in a minute', async () => {
+  await withProject(async (projectId) => {
+    const officeId = officeService.createOffice({ projectId, locale: 'id', lockPassword: 'benar-sekali' }).office.id;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      assert.throws(() => officeService.unlockOffice(officeId, `salah-${attempt}`), rejectsWith('WORKSPACE_PASSWORD_WRONG'));
+    }
+    assert.throws(() => officeService.unlockOffice(officeId, 'benar-sekali'), rejectsWith('WORKSPACE_UNLOCK_THROTTLED'));
+  });
+});

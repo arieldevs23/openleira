@@ -4,6 +4,13 @@ import { officeCasesDb, officesDb, projectsDb } from '@/modules/database/index.j
 import { createProject } from '@/modules/projects/index.js';
 import { providerAuthService, providerModelsService, providerTokenUsageService } from '@/modules/providers/index.js';
 import { broadcastOfficeUpdate } from '@/modules/office/services/office-events.service.js';
+import {
+  MINIMUM_LOCK_PASSWORD_LENGTH,
+  hashLockPassword,
+  hasValidUnlockToken,
+  issueUnlockToken,
+  verifyLockPassword,
+} from '@/modules/office/services/office-lock.service.js';
 import { buildDefaultDivisions, buildDefaultFlow, buildDivisionsFromProposals, resolveSeedLocale } from '@/modules/office/services/office-seed.service.js';
 import type {
   LLMProvider,
@@ -50,6 +57,18 @@ const notFound = (message: string, code: string): AppError => new AppError(messa
 
 const conflict = (message: string, code: string, details?: unknown): AppError =>
   new AppError(message, { code, statusCode: 409, details });
+
+/** A workspace password, checked for length; the same rule applies when locking and when creating locked. */
+function readLockPassword(value: string): string {
+  if (value.length < MINIMUM_LOCK_PASSWORD_LENGTH || value.length > 200) {
+    throw badRequest(`A workspace password needs ${MINIMUM_LOCK_PASSWORD_LENGTH} to 200 characters.`, 'WORKSPACE_PASSWORD_INVALID');
+  }
+  return value;
+}
+
+/** Wrong passwords per workspace in the current minute, so the password cannot be guessed quickly. */
+const failedUnlocks = new Map<string, { count: number; windowStart: number }>();
+const MAX_FAILED_UNLOCKS_PER_MINUTE = 5;
 
 function readBoundedText(value: string, field: string, maxLength: number, required: boolean): string {
   const trimmed = value.trim();
@@ -453,6 +472,64 @@ export const officeService = {
     return officesDb.listSoloSessions(projectPath, Math.min(Math.max(limit, 1), 200));
   },
 
+  /**
+   * Refuses a request about a locked workspace unless it carries a valid
+   * unlock token. Used by the office routes for every workspace request.
+   */
+  assertUnlocked(officeId: string, unlockTokens: string[]): void {
+    const lockHash = officesDb.getLockHash(officeId);
+    if (lockHash && !hasValidUnlockToken(officeId, unlockTokens)) {
+      throw new AppError('This workspace is locked. Enter its password to open it.', {
+        code: 'WORKSPACE_LOCKED',
+        statusCode: 423,
+        details: { officeId },
+      });
+    }
+  },
+
+  /** `assertUnlocked` for a request that names the workspace by its project. */
+  assertProjectUnlocked(projectId: string, unlockTokens: string[]): void {
+    const projectPath = projectsDb.getProjectPathById(projectId);
+    const office = projectPath ? officesDb.getOfficeByProjectPath(projectPath) : null;
+    if (office) {
+      this.assertUnlocked(office.id, unlockTokens);
+    }
+  },
+
+  /** Checks a workspace password and hands back a token that opens the workspace for a while. */
+  unlockOffice(officeId: string, password: string): { token: string; expiresAt: number } {
+    const lockHash = officesDb.getLockHash(officeId);
+    if (lockHash === undefined) {
+      throw notFound('Office not found.', 'OFFICE_NOT_FOUND');
+    }
+    if (lockHash) {
+      const now = Date.now();
+      const failures = failedUnlocks.get(officeId);
+      const recent = failures && now - failures.windowStart < 60_000 ? failures : { count: 0, windowStart: now };
+      if (recent.count >= MAX_FAILED_UNLOCKS_PER_MINUTE) {
+        throw new AppError('Too many wrong passwords. Wait a minute and try again.', { code: 'WORKSPACE_UNLOCK_THROTTLED', statusCode: 429 });
+      }
+      if (!verifyLockPassword(password, lockHash)) {
+        failedUnlocks.set(officeId, { count: recent.count + 1, windowStart: recent.windowStart });
+        // 403 rather than 401: the user's login is fine, only this workspace's password is wrong.
+        throw new AppError('Wrong workspace password.', { code: 'WORKSPACE_PASSWORD_WRONG', statusCode: 403 });
+      }
+      failedUnlocks.delete(officeId);
+    }
+    return issueUnlockToken(officeId);
+  },
+
+  /** Locks a workspace with a new password, or removes its lock with null. The caller has already unlocked it. */
+  setOfficeLock(officeId: string, password: string | null): Office {
+    requireOffice(officeId);
+    const office = officesDb.setLockHash(officeId, password === null ? null : hashLockPassword(readLockPassword(password)));
+    if (!office) {
+      throw notFound('Office not found.', 'OFFICE_NOT_FOUND');
+    }
+    broadcastOfficeUpdate(office.id, { entity: 'office', office });
+    return office;
+  },
+
   /** The office of a project, or null when it has none yet. */
   getSnapshotForProject(projectId: string): OfficeSnapshot | null {
     const projectPath = projectsDb.getProjectPathById(projectId);
@@ -474,6 +551,8 @@ export const officeService = {
     kind?: string | null;
     /** Custom workspaces only: what the user wants the QA layer to check, added to its role. */
     auditChecks?: string | null;
+    /** Locks the new workspace with this password; omitted or null leaves it open. */
+    lockPassword?: string | null;
   }): OfficeSnapshot {
     const project = projectsDb.getProjectById(input.projectId);
     if (!project) {
@@ -499,6 +578,7 @@ export const officeService = {
     if (input.divisions && (input.divisions.length === 0 || input.divisions.length > 20)) {
       throw badRequest('A workspace needs between 1 and 20 proposed divisions.');
     }
+    const lockHash = input.lockPassword ? hashLockPassword(readLockPassword(input.lockPassword)) : null;
     const taken = new Set(['coordinator', 'audit']);
     const proposals = input.divisions?.map((proposal) => readProposal(proposal, taken));
     const displayName = project.custom_project_name?.trim() || project.project_path.split(/[\\/]/).filter(Boolean).pop() || 'project';
@@ -510,6 +590,7 @@ export const officeService = {
       divisions: proposals
         ? buildDivisionsFromProposals(locale, proposals, input.appSummary ?? null, kind === 'custom' ? 'custom' : 'coding', auditChecks)
         : buildDefaultDivisions(locale, kind),
+      lockHash,
     });
     // Coordinator → planner → teams, not everyone at once.
     const workers = officesDb.listDivisions(office.id).filter((division) => !division.isCoordinator && !division.isAudit);

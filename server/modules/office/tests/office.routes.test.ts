@@ -16,7 +16,10 @@ type Call = { method: string; args: unknown[] };
  */
 function createRecordingDependencies(calls: Call[]) {
   const record = (method: string) => (...args: unknown[]) => {
-    calls.push({ method, args });
+    // Lock checks run on nearly every route; their own test covers them.
+    if (!/^office\.assert/.test(method)) {
+      calls.push({ method, args });
+    }
     return { ok: true };
   };
   const office = new Proxy({}, { get: (_target, method: string) => record(`office.${method}`) });
@@ -68,8 +71,8 @@ test('office lookup needs a projectId and office creation passes the locale thro
   });
   assert.deepEqual(calls, [
     { method: 'office.getSnapshotForProject', args: ['p1'] },
-    { method: 'office.createOffice', args: [{ projectId: 'p1', locale: 'en', divisions: undefined, appSummary: null, kind: null, auditChecks: null }] },
-    { method: 'office.createOffice', args: [{ projectId: 'p1', locale: 'en', divisions: undefined, appSummary: null, kind: 'finance', auditChecks: null }] },
+    { method: 'office.createOffice', args: [{ projectId: 'p1', locale: 'en', divisions: undefined, appSummary: null, kind: null, auditChecks: null, lockPassword: null }] },
+    { method: 'office.createOffice', args: [{ projectId: 'p1', locale: 'en', divisions: undefined, appSummary: null, kind: 'finance', auditChecks: null, lockPassword: null }] },
   ]);
 });
 
@@ -221,6 +224,7 @@ test('workspace, flow, position and analysis routes parse their input', async ()
     appSummary: 'a shop',
     kind: null,
     auditChecks: null,
+    lockPassword: null,
   });
 });
 
@@ -235,4 +239,60 @@ test('the solo history route needs a projectId and passes the limit through', as
     { method: 'office.listSoloSessions', args: ['p1', undefined] },
     { method: 'office.listSoloSessions', args: ['p1', 5] },
   ]);
+});
+
+test('a locked workspace refuses its routes until unlocked, and the unlock route itself stays open', async () => {
+  const seen: string[] = [];
+  const app = express();
+  app.use(express.json());
+  const office = new Proxy({}, {
+    get: (_target, method: string) => (...args: unknown[]) => {
+      if (method === 'assertUnlocked') {
+        const [officeId, tokens] = args as [string, string[]];
+        seen.push(`check:${officeId}:${tokens.join('|')}`);
+        if (!tokens.includes('good-token')) {
+          throw new AppError('locked', { code: 'WORKSPACE_LOCKED', statusCode: 423 });
+        }
+        return undefined;
+      }
+      if (method === 'assertProjectUnlocked') {
+        const [, tokens] = args as [string, string[]];
+        if (!tokens.includes('good-token')) {
+          throw new AppError('locked', { code: 'WORKSPACE_LOCKED', statusCode: 423 });
+        }
+        return undefined;
+      }
+      seen.push(method);
+      return { ok: true };
+    },
+  });
+  const passthrough = new Proxy({}, { get: () => () => ({ ok: true }) });
+  app.use('/api/office', createOfficeRouter({ office, orchestrator: passthrough, analyzer: passthrough } as never));
+  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    res.status(error instanceof AppError ? error.statusCode : 500).json({ error: error instanceof AppError ? error.code : 'INTERNAL' });
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  const call = (method: string, url: string, headers: Record<string, string> = {}, body?: unknown) => fetch(`http://127.0.0.1:${port}${url}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  try {
+    assert.equal((await call('GET', '/api/office/o1')).status, 423);
+    assert.equal((await call('GET', '/api/office?projectId=p1')).status, 423);
+    assert.equal((await call('GET', '/api/office/solo-sessions?projectId=p1')).status, 423);
+    assert.equal((await call('POST', '/api/office/o1/cases', {}, { title: 'x' })).status, 423);
+    assert.equal((await call('POST', '/api/office/o1/unlock', {}, { password: 'pw' })).status, 200);
+    assert.equal((await call('GET', '/api/office/o1', { 'X-Workspace-Unlock': 'other, good-token' })).status, 200);
+    assert.equal((await call('PUT', '/api/office/o1/lock', { 'X-Workspace-Unlock': 'good-token' }, { password: 123 })).status, 400);
+    assert.equal((await call('PUT', '/api/office/o1/lock', { 'X-Workspace-Unlock': 'good-token' }, { password: null })).status, 200);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+  }
+  assert.ok(seen.includes('unlockOffice'));
+  assert.ok(seen.includes('setOfficeLock'));
+  assert.ok(seen.includes('check:o1:other|good-token'));
+  assert.ok(!seen.includes('createCase'));
 });
