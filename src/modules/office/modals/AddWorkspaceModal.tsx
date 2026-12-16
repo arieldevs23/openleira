@@ -1,4 +1,4 @@
-import { ChevronRight, FolderPlus, FolderSearch, GitBranch, Loader2, Plus, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
+import { ChevronRight, FolderPlus, FolderSearch, GitBranch, Loader2, Lock, Plus, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -30,6 +30,9 @@ const emptyProposal = (color = '#2551BD'): OfficeDivisionProposal => ({
 
 /** The rows a custom team starts with: two blank members in different colours. */
 const STARTER_CUSTOM_COLORS = ['#2551BD', '#7C5CC4'];
+
+/** The shortest workspace password the server accepts. */
+const MINIMUM_LOCK_PASSWORD_LENGTH = 4;
 
 type AddWorkspaceModalProps = {
   open: boolean;
@@ -111,6 +114,10 @@ export default function AddWorkspaceModal({
   const [proposals, setProposals] = useState<OfficeDivisionProposal[]>(resumed?.status === 'done' ? resumed.divisions : []);
   // Proposal rows unfolded to edit their role.
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(() => new Set());
+  // Whether the new workspace is locked with a password ("amankan"), and that password typed twice.
+  const [lockEnabled, setLockEnabled] = useState(false);
+  const [lockPassword, setLockPassword] = useState('');
+  const [lockRepeat, setLockRepeat] = useState('');
   // A request in flight.
   const [isBusy, setIsBusy] = useState(false);
   // Error of the last step; a reopened failed analysis starts with its reason.
@@ -121,6 +128,20 @@ export default function AddWorkspaceModal({
   const analysis = analyses.find((candidate) => candidate.id === analysisId)
     ?? (startedAnalysis?.id === analysisId ? startedAnalysis : null);
   const lastStatusRef = useRef(analysis?.status ?? null);
+
+  /** The password for a new locked workspace; throws (shown as the step's error) when it is not usable yet. */
+  const lockOption = (): { lockPassword?: string } => {
+    if (!lockEnabled) {
+      return {};
+    }
+    if (lockPassword.length < MINIMUM_LOCK_PASSWORD_LENGTH) {
+      throw new Error(t('lock.tooShort', { count: MINIMUM_LOCK_PASSWORD_LENGTH }));
+    }
+    if (lockPassword !== lockRepeat) {
+      throw new Error(t('lock.mismatch'));
+    }
+    return { lockPassword };
+  };
 
   // The analysis runs on the server and reports over the page's websocket subscription;
   // when it finishes while this dialog is open, the dialog moves on by itself.
@@ -173,7 +194,7 @@ export default function AddWorkspaceModal({
     }
     // Only an existing coding app goes on to the analysis; everything else is created right away.
     if (mode === 'new' || kind !== 'coding') {
-      await readApiJson(await api.office.create(prepared.projectId, locale, { kind }));
+      await readApiJson(await api.office.create(prepared.projectId, locale, { kind, ...lockOption() }));
       onReady(prepared.projectId);
       onOpenChange(false);
       return;
@@ -239,8 +260,8 @@ export default function AddWorkspaceModal({
       return;
     }
     await readApiJson(await api.office.create(folder.projectId, locale, divisions
-      ? { divisions: divisions.filter((proposal) => proposal.name.trim()), appSummary: summary }
-      : { kind }));
+      ? { divisions: divisions.filter((proposal) => proposal.name.trim()), appSummary: summary, ...lockOption() }
+      : { kind, ...lockOption() }));
     onReady(folder.projectId);
     onOpenChange(false);
   });
@@ -254,6 +275,7 @@ export default function AddWorkspaceModal({
       kind: 'custom',
       divisions: proposals.filter((proposal) => proposal.name.trim()),
       auditChecks: auditChecks.trim() || null,
+      ...lockOption(),
     }));
     onReady(folder.projectId);
     onOpenChange(false);
@@ -586,6 +608,43 @@ export default function AddWorkspaceModal({
                 {isBusy ? t('common.saving') : t('addWorkspace.create')}
               </Button>
             </div>
+          </div>
+        )}
+        {step !== 'kind' && step !== 'analysing' && (
+          <div className="space-y-1.5 border-t border-border/60 pt-2.5" data-testid="office-add-lock">
+            <label className="flex items-center gap-2 text-xs text-foreground">
+              <input
+                type="checkbox"
+                checked={lockEnabled}
+                onChange={(event) => setLockEnabled(event.target.checked)}
+                data-testid="office-add-lock-toggle"
+              />
+              <Lock className="h-3.5 w-3.5 text-primary" />
+              {t('lock.secureNew')}
+            </label>
+            {lockEnabled && (
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                <input
+                  type="password"
+                  value={lockPassword}
+                  onChange={(event) => setLockPassword(event.target.value)}
+                  autoComplete="new-password"
+                  placeholder={t('lock.password')}
+                  aria-label={t('lock.password')}
+                  className="h-8 rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                />
+                <input
+                  type="password"
+                  value={lockRepeat}
+                  onChange={(event) => setLockRepeat(event.target.value)}
+                  autoComplete="new-password"
+                  placeholder={t('lock.repeat')}
+                  aria-label={t('lock.repeat')}
+                  className="h-8 rounded-md border border-input bg-background px-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                />
+                <p className="text-[10.5px] text-muted-foreground sm:col-span-2">{t('lock.secureNewHint')}</p>
+              </div>
+            )}
           </div>
         )}
       </DialogContent>

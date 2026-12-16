@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useRef, type Dispatch, type SetStateAction, useState } from 'react';
+import { Lock } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 
 import { ChatInterface } from '@/modules/chat';
 import { FileTree } from '@/modules/file-tree';
@@ -10,6 +12,9 @@ import { TaskMasterPanel, useTaskMasterProjectSync, useTasksSettings } from '@/m
 import { OfficePage } from '@/modules/office';
 import type { AppTab, DirectoryRevealRequest, Project, ProjectSession, SessionEstablishedContext, SessionNavigationOptions, SettingsMainTab } from '@/shared/types';
 import { useUiPreferences } from '@/shared/context/UiPreferencesContext';
+import { api, readApiJson } from '@/shared/api';
+import { Button } from '@/shared/ui';
+import { setLockedWorkspaceProjects, useWorkspaceLock } from '@/shared/workspaceLocks';
 import { isBuiltInWorkspaceProject, isObrolanProject } from '@/shared/utils';
 import { useFileOpenResolver } from '@/modules/project-workspace/hooks/useFileOpenResolver';
 import { EditorSidebar, useEditorSidebar } from '@/modules/code-editor';
@@ -224,6 +229,28 @@ function WorkspaceMain({
   // rewriting the whole palette registry on every render.
   usePaletteOpsRegister({ openFile, openFileInEditor, openDirectory });
 
+  const { t } = useTranslation('office');
+  // Learns which projects sit behind a workspace password, even when the
+  // workspace page was never opened in this tab.
+  useEffect(() => {
+    let cancelled = false;
+    void api.office.workspaces()
+      .then((response) => readApiJson<{ data: { workspaces: Array<{ projectId: string; office: { id: string; isLocked: boolean } }> } }>(response))
+      .then((body) => {
+        if (!cancelled) {
+          setLockedWorkspaceProjects(Object.fromEntries(body.data.workspaces
+            .filter((workspace) => workspace.office.isLocked)
+            .map((workspace) => [workspace.projectId, workspace.office.id])));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  // A project behind a workspace password keeps its chat, files and terminal closed until it is unlocked.
+  const isProjectLocked = useWorkspaceLock({ projectId: selectedProject?.projectId ?? null });
+
   if (isLoading) {
     return <WorkspaceStateView mode="loading" isMobile={isMobile} onMenuClick={onMenuClick} />;
   }
@@ -265,6 +292,27 @@ function WorkspaceMain({
         onShowSettings={onShowSettings}
         onOpenWorkspaceMode={() => handleModeChange(true)}
       />
+    );
+  }
+
+  if (isProjectLocked && !isBuiltInWorkspaceProject(selectedProject)) {
+    return (
+      <div className="flex h-full flex-col">
+        <WorkspaceHeader
+          activeTab={activeTab}
+          selectedProject={selectedProject}
+          selectedSession={selectedSession}
+          shouldShowTasksTab={shouldShowTasksTab}
+          isMobile={isMobile}
+          onMenuClick={onMenuClick}
+          onModeChange={handleModeChange}
+        />
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center" data-testid="workspace-project-locked">
+          <Lock className="h-6 w-6 text-primary" />
+          <p className="max-w-sm text-sm text-muted-foreground">{t('lock.projectLocked')}</p>
+          <Button size="sm" onClick={() => handleModeChange(true)}>{t('lock.openInWorkspace')}</Button>
+        </div>
+      </div>
     );
   }
 

@@ -777,5 +777,28 @@
     "history": "History",
     "empty": "No chats yet. Type a message to start.",
     "untitled": "Untitled chat"
+  },
+  "lock": {
+    "intro": "This workspace is locked. Enter its password to open it.",
+    "password": "Password",
+    "repeat": "Repeat password",
+    "newPassword": "New password",
+    "open": "Open",
+    "wrongPassword": "Wrong password.",
+    "throttled": "Too many wrong tries. Wait a minute and try again.",
+    "tooShort": "The password needs at least {{count}} characters.",
+    "mismatch": "The two passwords differ.",
+    "secureNew": "Secure this workspace with a password",
+    "secureNewHint": "Anyone opening this workspace has to enter this password first. Keep it safe: it cannot be shown again.",
+    "lockedTitle": "Locked with a password",
+    "unlockedTitle": "Not locked",
+    "settingsHint": "Lock this workspace so other people using the same OpenLeira login have to enter a password first.",
+    "lockNow": "Lock",
+    "change": "Change password",
+    "remove": "Remove lock",
+    "saved": "Workspace password saved.",
+    "removed": "Workspace lock removed.",
+    "projectLocked": "This project belongs to a locked workspace. Open it in the AI team view with its password first.",
+    "openInWorkspace": "Open in AI team"
   }
 }

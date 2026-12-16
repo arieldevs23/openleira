@@ -15,7 +15,8 @@ const NOW = '2026-09-30T10:00:00.000Z';
 
 const office = (kind: Office['kind']): Office => ({
   id: 'o1', projectPath: '/srv/toko', name: 'toko', locale: 'en', kind, maxParallel: 2,
-  permissionMode: 'bypassPermissions', permissionWarningAcknowledged: true, createdAt: NOW, updatedAt: NOW,
+  permissionMode: 'bypassPermissions', permissionWarningAcknowledged: true,
+  isLocked: false, createdAt: NOW, updatedAt: NOW,
 });
 
 const statuses = (connected: LLMProvider[]): ProviderAuthStatusMap => Object.fromEntries(

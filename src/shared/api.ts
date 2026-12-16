@@ -5,6 +5,7 @@ import {
 } from '@/shared/authToken';
 import { IS_PLATFORM } from '@/shared/utils';
 import { readVoiceConfig, voiceConfigHeaders } from '@/shared/voiceConfig';
+import { getWorkspaceUnlockHeader } from '@/shared/workspaceLocks';
 import type { OfficeShape, OfficeShapePatch, OfficeWorkspaceKind } from '@/shared/types';
 
 // Headers are a plain record rather than the full `HeadersInit` union so the
@@ -29,6 +30,12 @@ export const authenticatedFetch = (
 
   if (!IS_PLATFORM && token) {
     defaultHeaders['Authorization'] = `Bearer ${token}`;
+  }
+
+  // Opens the password-locked workspaces this tab has unlocked.
+  const workspaceUnlocks = getWorkspaceUnlockHeader();
+  if (workspaceUnlocks) {
+    defaultHeaders['X-Workspace-Unlock'] = workspaceUnlocks;
   }
 
   return fetch(url, {
@@ -467,9 +474,19 @@ export const api = {
     create: (
       projectId: string,
       locale: string,
-      extra: { divisions?: unknown[]; appSummary?: string | null; kind?: OfficeWorkspaceKind; auditChecks?: string | null } = {},
+      extra: {
+        divisions?: unknown[];
+        appSummary?: string | null;
+        kind?: OfficeWorkspaceKind;
+        auditChecks?: string | null;
+        /** Locks the new workspace with this password. */
+        lockPassword?: string | null;
+      } = {},
     ) => post('/api/office', { projectId, locale, ...extra }),
     workspaces: () => get('/api/office/workspaces'),
+    // A password-locked workspace: trade its password for an unlock token, or set/change/remove the password.
+    unlock: (officeId: string, password: string) => post(`/api/office/${encodeURIComponent(officeId)}/unlock`, { password }),
+    setLock: (officeId: string, password: string | null) => put(`/api/office/${encodeURIComponent(officeId)}/lock`, { password }),
     // The solo view's chat history for a project (the server records solo chats when it creates them).
     soloSessions: (projectId: string) => get(`/api/office/solo-sessions${query({ projectId })}`),
     remove: (officeId: string) => del(`/api/office/${encodeURIComponent(officeId)}`),

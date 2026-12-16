@@ -764,5 +764,28 @@
     "history": "Riwayat",
     "empty": "Belum ada chat. Ketik pesan buat mulai.",
     "untitled": "Chat tanpa judul"
+  },
+  "lock": {
+    "intro": "Workspace ini dikunci. Masukin password-nya buat buka.",
+    "password": "Password",
+    "repeat": "Ulangi password",
+    "newPassword": "Password baru",
+    "open": "Buka",
+    "wrongPassword": "Password-nya salah.",
+    "throttled": "Kebanyakan salah. Tunggu semenit terus coba lagi.",
+    "tooShort": "Password minimal {{count}} karakter.",
+    "mismatch": "Dua password-nya beda.",
+    "secureNew": "Amankan workspace ini dengan password",
+    "secureNewHint": "Siapa pun yang buka workspace ini harus masukin password ini dulu. Simpan baik-baik, password-nya nggak bisa dilihat lagi.",
+    "lockedTitle": "Dikunci dengan password",
+    "unlockedTitle": "Belum dikunci",
+    "settingsHint": "Kunci workspace ini biar orang lain yang pakai akun OpenLeira yang sama harus masukin password dulu.",
+    "lockNow": "Kunci",
+    "change": "Ganti password",
+    "remove": "Hapus kunci",
+    "saved": "Password workspace disimpan.",
+    "removed": "Kunci workspace dihapus.",
+    "projectLocked": "Proyek ini bagian dari workspace yang dikunci. Buka dulu di Tim AI pakai password-nya.",
+    "openInWorkspace": "Buka di Tim AI"
   }
 }

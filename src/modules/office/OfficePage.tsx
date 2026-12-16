@@ -29,6 +29,7 @@ import ResultFilesPanel from '@/modules/office/ResultFilesPanel';
 import ShapePanel from '@/modules/office/ShapePanel';
 import SimpleView from '@/modules/office/SimpleView';
 import SoloView from '@/modules/office/SoloView';
+import WorkspaceLockScreen from '@/modules/office/WorkspaceLockScreen';
 import SkillNodePanel from '@/modules/office/SkillNodePanel';
 import UsagePanel from '@/modules/office/UsagePanel';
 import WorkspaceSidebar from '@/modules/office/WorkspaceSidebar';
@@ -55,6 +56,7 @@ import { OFFICE_CHAT_DOCK_STORAGE_KEY, OFFICE_COLLAPSED_PANELS_STORAGE_KEY } fro
 import { Button } from '@/shared/ui';
 import type { LLMProvider, OfficeDivision, OfficeModelGroup, OfficeSelection, OfficeTask, OfficeWorkspaceSummary } from '@/shared/types';
 import { cn } from '@/shared/utils';
+import { forgetWorkspaceUnlock, setLockedWorkspaceProjects, useWorkspaceLock } from '@/shared/workspaceLocks';
 
 /** Below this width the sidebar and the right panel turn into drawers. */
 const NARROW_LAYOUT_QUERY = '(max-width: 899px)';
@@ -269,6 +271,23 @@ export default function OfficePage({
   const modelCatalog = useProviderModelCatalog();
   const providers = useOfficeProviders();
   const selectedWorkspace = workspaces?.find((workspace) => workspace.projectId === selectedProjectId) ?? null;
+
+  // Tells the rest of the app which projects sit behind a workspace password.
+  useEffect(() => {
+    if (!workspaces) return;
+    setLockedWorkspaceProjects(Object.fromEntries(workspaces
+      .filter((workspace) => workspace.office.isLocked)
+      .map((workspace) => [workspace.projectId, workspace.office.id])));
+  }, [workspaces]);
+  const lockedOfficeId = selectedWorkspace?.office.isLocked ? selectedWorkspace.office.id : null;
+  // The selected workspace has a password and this tab has not opened it yet.
+  const isWorkspaceLocked = useWorkspaceLock({ officeId: lockedOfficeId });
+  // An unlock the server no longer honours (it restarted, or the password changed) is dropped, so the lock screen returns.
+  useEffect(() => {
+    if (loadState === 'error' && lockedOfficeId) {
+      forgetWorkspaceUnlock(lockedOfficeId);
+    }
+  }, [loadState, lockedOfficeId]);
   const installedSkills = useInstalledSkills(snapshot?.office.projectPath ?? '');
 
   // The case shown in the canvas and the right panel; follows the newest case until the user picks one.
@@ -344,8 +363,9 @@ export default function OfficePage({
   const [pageError, setPageError] = useState<string | null>(null);
   const autoWizardOfficeRef = useRef<string | null>(null);
 
-  const office = snapshot?.office ?? null;
-  const divisions = useMemo(() => snapshot?.divisions ?? [], [snapshot?.divisions]);
+  // Nothing of a locked workspace is shown until its password is given.
+  const office = isWorkspaceLocked ? null : snapshot?.office ?? null;
+  const divisions = useMemo(() => (isWorkspaceLocked ? [] : snapshot?.divisions ?? []), [isWorkspaceLocked, snapshot?.divisions]);
   const flow = useMemo(() => snapshot?.flow ?? [], [snapshot?.flow]);
   const cases = useMemo(() => snapshot?.cases ?? [], [snapshot?.cases]);
   const missingModelAgents = divisions.filter((division) => division.agent.enabled && (!division.agent.provider || !division.agent.model));
@@ -709,6 +729,16 @@ export default function OfficePage({
 
   // ----- main area -----
   const renderMain = () => {
+    if (isWorkspaceLocked && selectedWorkspace) {
+      return (
+        <WorkspaceLockScreen
+          key={selectedWorkspace.office.id}
+          officeId={selectedWorkspace.office.id}
+          workspaceName={selectedWorkspace.office.name}
+          onUnlocked={() => void reload()}
+        />
+      );
+    }
     if (viewMode === 'solo' && selectedProjectId) {
       return (
         <SoloView
