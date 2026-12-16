@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { api, readApiJson } from '@/shared/api';
 import { Button, Dialog, DialogContent, DialogTitle } from '@/shared/ui';
 import type { Office, OfficePermissionMode } from '@/shared/types';
-import { storeWorkspaceUnlock } from '@/shared/workspaceLocks';
+import { forgetWorkspaceUnlock } from '@/shared/workspaceLocks';
 
 /** The shortest workspace password the server accepts. */
 const MINIMUM_LOCK_PASSWORD_LENGTH = 4;
@@ -55,16 +55,17 @@ export default function OfficeSettingsModal({ open, onOpenChange, office, onSave
     setLockMessage(null);
     try {
       await readApiJson(await api.office.setLock(office.id, password));
-      // After a new password, this tab opens the workspace with it straight away. A removed lock
-      // keeps the old unlock around: it is harmless, and dropping it first would briefly lock the page.
-      if (password !== null) {
-        const unlocked = await readApiJson<{ data: { token: string; expiresAt: number } }>(await api.office.unlock(office.id, password));
-        storeWorkspaceUnlock(office.id, unlocked.data.token, unlocked.data.expiresAt);
-      }
       setLockPassword('');
       setLockRepeat('');
-      // The workspace's new lock state arrives over the office websocket like any other settings change.
-      setLockMessage({ text: password === null ? t('lock.removed') : t('lock.saved'), isError: false });
+      if (password === null) {
+        // The workspace's open state arrives over the office websocket like any other settings change.
+        setLockMessage({ text: t('lock.removed'), isError: false });
+        return;
+      }
+      // A new password takes effect at once: the dialog closes and the password screen appears,
+      // so the owner sees exactly what everyone else will.
+      forgetWorkspaceUnlock(office.id);
+      onOpenChange(false);
     } catch (lockError) {
       setLockMessage({ text: lockError instanceof Error ? lockError.message : String(lockError), isError: true });
     } finally {

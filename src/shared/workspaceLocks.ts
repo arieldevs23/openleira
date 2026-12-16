@@ -1,27 +1,17 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Which password-locked workspaces this browser tab has opened, and which
- * projects belong to a locked workspace at all. Unlock tokens live in
- * sessionStorage, so closing the tab locks every workspace again; the API
- * client sends them with every request, and the office page fills in the
- * locked projects from the workspace list.
+ * Which password-locked workspaces are open right now, and which projects
+ * belong to a locked workspace at all. An unlock is kept only in memory and
+ * only while that workspace is on screen: switching to another workspace,
+ * reloading the page or closing the tab asks for the password again. The API
+ * client sends the open unlocks with every request, and the office page fills
+ * in the locked projects from the workspace list.
  */
-
-const STORAGE_KEY = 'openleira-workspace-unlocks';
 
 type UnlockRecord = { token: string; expiresAt: number };
 
-const readStored = (): Record<string, UnlockRecord> => {
-  try {
-    const parsed = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? '{}') as Record<string, UnlockRecord>;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-};
-
-let unlocks: Record<string, UnlockRecord> = typeof window === 'undefined' ? {} : readStored();
+let unlocks: Record<string, UnlockRecord> = {};
 // Project id → office id of every locked workspace, as last reported by the workspace list.
 let lockedProjects: Record<string, string> = {};
 let version = 0;
@@ -29,11 +19,6 @@ const listeners = new Set<() => void>();
 
 const emit = () => {
   version += 1;
-  try {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(unlocks));
-  } catch {
-    // Private windows may refuse storage; the unlock still lasts for this page.
-  }
   listeners.forEach((listener) => listener());
 };
 
@@ -54,7 +39,11 @@ export function storeWorkspaceUnlock(officeId: string, token: string, expiresAt:
   emit();
 }
 
-/** Forgets an unlock (the server said it no longer holds). Used by the office module. */
+/**
+ * Locks a workspace again in this tab: when the user leaves it, when its
+ * password was just set, or when the server stopped honouring the unlock.
+ * Used by the office module.
+ */
 export function forgetWorkspaceUnlock(officeId: string): void {
   if (!unlocks[officeId]) return;
   const { [officeId]: _removed, ...rest } = unlocks;
