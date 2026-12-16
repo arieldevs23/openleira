@@ -23,6 +23,8 @@ const authService = createAuthService({
     createUser: (username, passwordHash) => userDb.createUser(username, passwordHash),
     getUserByUsername: (username) => userDb.getUserByUsername(username),
     updateLastLogin: (userId) => userDb.updateLastLogin(userId),
+    getFirstUser: () => userDb.getFirstUser(),
+    updatePasswordHash: (userId, passwordHash) => userDb.updatePasswordHash(userId, passwordHash),
   },
   transaction: {
     begin: () => databaseConnection.prepare('BEGIN').run(),
@@ -36,3 +38,11 @@ const authService = createAuthService({
 
 /** Auth router assembled for the server entrypoint. */
 export const authRoutes = createAuthRouter(authService, authenticateToken);
+
+/**
+ * Sets a new password for the local account. Used by the CLI module's
+ * `reset-password` command, for an owner locked out of their own server.
+ */
+export function resetLocalPassword(password: string): Promise<{ username: string }> {
+  return authService.resetPassword(password);
+}

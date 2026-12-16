@@ -99,6 +99,11 @@ export const userDb = {
       .get() as UserPublicRow | undefined;
   },
 
+  /** Replaces a user's password hash; used by the CLI's reset-password command. */
+  updatePasswordHash(userId: number, passwordHash: string): void {
+    getConnection().prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, userId);
+  },
+
   /** Stores the user's preferred git name and email. */
   updateGitConfig(
     userId: number,

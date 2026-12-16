@@ -60,7 +60,8 @@
     "prepublishOnly": "npm run build",
     "postinstall": "node scripts/fix-node-pty.js",
     "prepare": "husky",
-    "update:platform": "./update-platform.sh"
+    "update:platform": "./update-platform.sh",
+    "reset-password": "node dist-server/server/modules/cli/cli.js reset-password"
   },
   "build": {
     "appId": "online.openleira.desktop",

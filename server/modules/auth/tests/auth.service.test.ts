@@ -14,6 +14,8 @@ function createDependencies(overrides: Partial<AuthDependencies> = {}): AuthDepe
       createUser: (username, passwordHash) => ({ id: 1, username, password_hash: passwordHash }),
       getUserByUsername: () => undefined,
       updateLastLogin: () => undefined,
+      getFirstUser: () => undefined,
+      updatePasswordHash: () => undefined,
     },
     transaction: {
       begin: () => undefined,
@@ -47,6 +49,8 @@ test('register hashes credentials and commits through injected dependencies', as
       },
       getUserByUsername: () => undefined,
       updateLastLogin: (userId) => operations.push(`login:${userId}`),
+      getFirstUser: () => undefined,
+      updatePasswordHash: () => undefined,
     },
   }));
 
@@ -64,6 +68,8 @@ test('login rejects an invalid password without issuing a token', async () => {
       createUser: () => { throw new Error('unused'); },
       getUserByUsername: () => ({ id: 1, username: 'alice', password_hash: 'hash' }),
       updateLastLogin: () => undefined,
+      getFirstUser: () => undefined,
+      updatePasswordHash: () => undefined,
     },
     comparePassword: async () => false,
     generateToken: () => {
@@ -92,4 +98,36 @@ test('refreshSession issues a replacement token for the authenticated user', () 
 
   assert.deepEqual(result, { token: 'replacement-token' });
   assert.deepEqual(tokenUser, { id: 7, username: 'alice' });
+});
+
+test('resetPassword stores a new hash for the local account and reports its username', async () => {
+  const updates: Array<[number, string]> = [];
+  const service = createAuthService(createDependencies({
+    users: {
+      hasUsers: () => true,
+      createUser: () => { throw new Error('unused'); },
+      getUserByUsername: () => undefined,
+      updateLastLogin: () => undefined,
+      getFirstUser: () => ({ id: 3n, username: 'pemilik' }),
+      updatePasswordHash: (userId, passwordHash) => updates.push([userId, passwordHash]),
+    },
+    hashPassword: async (password) => `hash(${password})`,
+  }));
+
+  assert.deepEqual(await service.resetPassword('baru-banget'), { username: 'pemilik' });
+  assert.deepEqual(updates, [[3, 'hash(baru-banget)']]);
+
+  await assert.rejects(
+    service.resetPassword('12345'),
+    (error: unknown) => error instanceof AppError && error.code === 'AUTH_CREDENTIALS_TOO_SHORT',
+  );
+  assert.equal(updates.length, 1);
+});
+
+test('resetPassword explains that there is no account yet', async () => {
+  const service = createAuthService(createDependencies());
+  await assert.rejects(
+    service.resetPassword('baru-banget'),
+    (error: unknown) => error instanceof AppError && error.code === 'AUTH_NO_ACCOUNT',
+  );
 });

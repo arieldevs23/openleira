@@ -14,6 +14,8 @@ function createHarness() {
     error: (message = '') => errorMessages.push(message),
   };
   let serverStarts = 0;
+  let promptAnswers: string[] = [];
+  const resetPasswords: string[] = [];
   let sandboxArguments: string[] = [];
   const service = createCliService({
     applicationRoot: '/application',
@@ -42,6 +44,11 @@ function createHarness() {
       serverStarts += 1;
     },
     startBrowserUseMcp: async () => undefined,
+    promptSecrets: async () => promptAnswers,
+    resetPassword: async (password) => {
+      resetPasswords.push(password);
+      return { username: 'pemilik' };
+    },
   });
 
   return {
@@ -51,6 +58,8 @@ function createHarness() {
     errorMessages,
     getServerStarts: () => serverStarts,
     getSandboxArguments: () => sandboxArguments,
+    setPromptAnswers: (answers: string[]) => { promptAnswers = answers; },
+    resetPasswords,
   };
 }
 
@@ -85,4 +94,17 @@ test('returns a failure code for an unknown command without exiting the process'
 
   assert.equal(exitCode, 1);
   assert.match(harness.errorMessages[0], /Unknown command: unknown/);
+});
+
+test('reset-password changes the password only when both entries match', async () => {
+  const harness = createHarness();
+
+  harness.setPromptAnswers(['rahasia-baru', 'rahasia-lain']);
+  assert.equal(await harness.service.run(['reset-password']), 1);
+  assert.deepEqual(harness.resetPasswords, []);
+
+  harness.setPromptAnswers(['rahasia-baru', 'rahasia-baru']);
+  assert.equal(await harness.service.run(['reset-password']), 0);
+  assert.deepEqual(harness.resetPasswords, ['rahasia-baru']);
+  assert.ok(harness.logMessages.some((message) => message.includes('pemilik')));
 });

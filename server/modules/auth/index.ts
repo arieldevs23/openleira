@@ -1,5 +1,7 @@
 // authRoutes: used by the server entrypoint to mount public authentication endpoints.
 export { authRoutes } from './auth.module.js';
+// resetLocalPassword: used by the CLI module's reset-password command.
+export { resetLocalPassword } from './auth.module.js';
 
 // authenticateToken: used by the server entrypoint to protect authenticated API modules.
 export { authenticateToken } from './auth.middleware.js';

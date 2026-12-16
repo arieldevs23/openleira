@@ -23,6 +23,10 @@ type CliServiceDependencies = {
   updateGlobalPackage(): void;
   startServer(): Promise<void>;
   startBrowserUseMcp(): Promise<void>;
+  /** Asks each question on the terminal without echoing what is typed; returns the answers in order. */
+  promptSecrets(questions: string[]): Promise<string[]>;
+  /** Sets a new password for the local account and returns its username. */
+  resetPassword(password: string): Promise<{ username: string }>;
 };
 
 type ParsedCliArguments = {
@@ -139,6 +143,7 @@ Commands:
   sandbox          Manage Docker sandbox environments
   browser-use-mcp  Run Browser MCP stdio server
   status           Show configuration and data locations
+  reset-password   Set a new password for the login account
   update           Update to the latest version
   help             Show this help information
   version          Show version information
@@ -251,6 +256,24 @@ export function createCliService(dependencies: CliServiceDependencies): CliAppli
         case 'update':
           await updatePackage();
           return 0;
+        case 'reset-password': {
+          // Shell access to the server is the proof of ownership: the account
+          // is single-user and there is no email to send a reset link to.
+          const [password, confirmation] = await dependencies.promptSecrets(['New password: ', 'Repeat new password: ']);
+          if (!password || password !== confirmation) {
+            dependencies.output.error(`${terminalTextStyles.error('[ERROR]')} The two passwords do not match. Nothing was changed.`);
+            return 1;
+          }
+          try {
+            const { username } = await dependencies.resetPassword(password);
+            dependencies.output.log(`${terminalTextStyles.ok('[OK]')} Password changed. Sign in as ${terminalTextStyles.bright(username)} with the new password.`);
+            return 0;
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            dependencies.output.error(`${terminalTextStyles.error('[ERROR]')} ${message}`);
+            return 1;
+          }
+        }
         default:
           dependencies.output.error(`\n❌ Unknown command: ${parsedArguments.command}`);
           dependencies.output.log('   Run "openleira help" for usage information.\n');

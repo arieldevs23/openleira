@@ -13,6 +13,9 @@ type AuthDependencies = {
     createUser(username: string, passwordHash: string): AuthUser;
     getUserByUsername(username: string): AuthLoginUser | undefined;
     updateLastLogin(userId: number): void;
+    /** The single local account, if one has been set up. */
+    getFirstUser(): AuthUser | undefined;
+    updatePasswordHash(userId: number, passwordHash: string): void;
   };
   transaction: {
     begin(): void;
@@ -95,6 +98,32 @@ export function createAuthService(dependencies: AuthDependencies) {
         }
         throw error;
       }
+    },
+
+    /**
+     * Sets a new password for the local account, for an owner who forgot it.
+     * Run from the server's own command line (`openleira reset-password`), so
+     * having shell access to the server is the proof of ownership. Projects,
+     * chats and settings are untouched. Returns the account's username, which
+     * the owner may have forgotten too.
+     */
+    async resetPassword(passwordInput: unknown): Promise<{ username: string }> {
+      const password = typeof passwordInput === 'string' ? passwordInput : '';
+      if (password.length < 6) {
+        throw new AppError('Password must be at least 6 characters', {
+          code: 'AUTH_CREDENTIALS_TOO_SHORT',
+          statusCode: 400,
+        });
+      }
+      const user = dependencies.users.getFirstUser();
+      if (!user) {
+        throw new AppError('No account has been set up yet. Open OpenLeira in the browser to create one.', {
+          code: 'AUTH_NO_ACCOUNT',
+          statusCode: 404,
+        });
+      }
+      dependencies.users.updatePasswordHash(numericUserId(user.id), await dependencies.hashPassword(password));
+      return { username: user.username };
     },
 
     async login(usernameInput: unknown, passwordInput: unknown) {

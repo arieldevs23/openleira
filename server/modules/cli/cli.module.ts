@@ -2,6 +2,7 @@ import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 
 import spawn from 'cross-spawn';
 
@@ -90,6 +91,37 @@ export function createCliApplication(): CliApplication {
     startBrowserUseMcp: async () => {
       const { startBrowserUseMcp } = await import('../browser-use/index.js');
       await startBrowserUseMcp();
+    },
+    promptSecrets: (questions) => new Promise((resolve) => {
+      const terminal = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+      // Typed characters are not echoed: readline writes through this hook,
+      // which lets only the question itself and the line breaks through.
+      const hidden = terminal as unknown as { _writeToOutput: (text: string) => void; output: NodeJS.WriteStream };
+      let asking = '';
+      hidden._writeToOutput = (text) => {
+        if (text === asking || text.includes('\n')) {
+          hidden.output.write(text);
+        }
+      };
+      const answers: string[] = [];
+      const askNext = () => {
+        if (answers.length === questions.length) {
+          terminal.close();
+          resolve(answers);
+          return;
+        }
+        asking = questions[answers.length];
+        terminal.question(asking, (answer) => {
+          hidden.output.write('\n');
+          answers.push(answer);
+          askNext();
+        });
+      };
+      askNext();
+    }),
+    resetPassword: async (password) => {
+      const { resetLocalPassword } = await import('../auth/index.js');
+      return resetLocalPassword(password);
     },
   });
 }
